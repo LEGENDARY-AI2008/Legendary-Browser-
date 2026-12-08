@@ -2,6 +2,8 @@ name: Build LËGĒNDÃRY Browser APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,8 +22,12 @@ jobs:
           gradle-version: "8.7"
       - name: Build APK
         working-directory: LegendaryBrowser
-        run: gradle assembleRelease --no-daemon --stacktrace
-      - uses: actions/upload-artifact@v4
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          mv app/build/outputs/apk/release/*.apk ../LegendaryBrowser.apk
+      - name: Publish to Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: LegendaryBrowser-APK
-          path: LegendaryBrowser/app/build/outputs/apk/release/*.apk
+          tag_name: build-${{ github.run_number }}
+          name: LËGĒNDÃRY Browser build ${{ github.run_number }}
+          files: LegendaryBrowser.apk
