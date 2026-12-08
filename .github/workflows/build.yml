@@ -25,6 +25,17 @@ jobs:
         run: |
           gradle assembleRelease --no-daemon --stacktrace
           mv app/build/outputs/apk/release/*.apk ../LegendaryBrowser.apk
+      - name: Verify APK and show SHA-256
+        run: |
+          BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          $BT/apksigner verify --verbose LegendaryBrowser.apk
+          ls -lh LegendaryBrowser.apk
+          sha256sum LegendaryBrowser.apk
+      - name: Upload APK folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: LegendaryBrowser-APK
+          path: LegendaryBrowser.apk
       - name: Publish to Releases
         uses: softprops/action-gh-release@v2
         with:
