@@ -2,6 +2,8 @@ name: Build LËGĒNDÃRY Browser APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,13 +29,10 @@ jobs:
         run: |
           BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
           $BT/apksigner verify --verbose LegendaryBrowser.apk
-          ls -lh LegendaryBrowser.apk
           sha256sum LegendaryBrowser.apk
-      - name: Publish to public download repo
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          repository: LEGENDARY-AI2008/legendary-browser-download
-          token: ${{ secrets.RELEASE_TOKEN }}
           tag_name: build-${{ github.run_number }}
           name: LËGĒNDÃRY Browser build ${{ github.run_number }}
-          files: LegendaryBrowser.apk 
+          files: LegendaryBrowser.apk
