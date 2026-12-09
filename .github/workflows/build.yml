@@ -20,24 +20,109 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
-      - name: Build APK
+
+      - name: 1. Lint (finds code problems)
+        working-directory: LegendaryBrowser
+        continue-on-error: true
+        run: gradle lintRelease --no-daemon
+
+      - name: 2. Lint summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          p = "LegendaryBrowser/app/build/reports/lint-results-release.xml"
+          s = open(os.environ["GITHUB_STEP_SUMMARY"], "a")
+          s.write("## 🧪 Lint (code problems)\n")
+          if not os.path.exists(p):
+              s.write("- ⚠️ Lint did not produce a report (see step 1 log)\n")
+          else:
+              issues = ET.parse(p).getroot().findall("issue")
+              errs = [i for i in issues if i.get("severity") in ("Error", "Fatal")]
+              warns = [i for i in issues if i.get("severity") == "Warning"]
+              s.write(f"- {'❌' if errs else '✅'} Errors: **{len(errs)}**   ⚠️ Warnings: **{len(warns)}**\n\n")
+              for i in errs[:25]:
+                  loc = i.find("location")
+                  where = (loc.get("file", "").split("LegendaryBrowser/")[-1] + ":" + loc.get("line", "?")) if loc is not None else ""
+                  s.write(f"- ❌ `{i.get('id')}` {i.get('message')} — `{where}`\n")
+          s.close()
+          PY
+
+      - name: 3. Build APK
         working-directory: LegendaryBrowser
         run: |
           gradle assembleRelease --no-daemon --stacktrace
           mv app/build/outputs/apk/release/*.apk ../LegendaryBrowser.apk
-      - name: Verify APK and show SHA-256
+
+      - name: 4. APK quality report (stops the release if something is broken)
         run: |
           BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
-          $BT/apksigner verify --verbose LegendaryBrowser.apk
-          sha256sum LegendaryBrowser.apk
+          APK=LegendaryBrowser.apk
+          S=$GITHUB_STEP_SUMMARY
+          FAIL=0
+          ok(){ echo "- ✅ $1" >> $S; }
+          warn(){ echo "- ⚠️ $1" >> $S; }
+          bad(){ echo "- ❌ $1" >> $S; FAIL=1; }
+          echo "## 🔍 APK quality report" >> $S
+
+          unzip -tq $APK >/dev/null 2>&1 && ok "APK zip structure is intact" || bad "APK zip is CORRUPTED"
+          $BT/zipalign -c 4 $APK >/dev/null 2>&1 && ok "APK is aligned" || warn "APK is not aligned"
+          $BT/apksigner verify $APK >/dev/null 2>&1 && ok "Signature is valid" || bad "Signature is INVALID"
+
+          SHA1=$($BT/apksigner verify --print-certs $APK | grep "SHA-1 digest" | head -1 | awk '{print $NF}')
+          echo "- 🔑 Signing key SHA-1: \`$SHA1\`" >> $S
+          python3 - "$SHA1" >> $S <<'PY'
+          import json, sys
+          sha = sys.argv[1].lower()
+          d = json.load(open("LegendaryBrowser/app/google-services.json"))
+          hashes, pkgs = [], []
+          for c in d["client"]:
+              pkgs.append(c["client_info"]["android_client_info"]["package_name"])
+              for o in c.get("oauth_client", []):
+                  h = o.get("android_info", {}).get("certificate_hash")
+                  if h: hashes.append(h.lower())
+          print("- " + ("✅" if sha in hashes else "❌") + " Google login: signing key " + ("is registered in Firebase" if sha in hashes else "is NOT registered in Firebase (Google login will fail)"))
+          print("- " + ("✅" if "com.legendary.browser" in pkgs else "❌") + " Firebase package name matches the app")
+          PY
+
+          $BT/aapt2 dump badging $APK > badging.txt 2>/dev/null || true
+          grep -q "native-code:.*arm64-v8a" badging.txt && ok "Contains arm64 engine (works on modern phones)" || bad "arm64 engine missing"
+          unzip -l $APK | grep -q "assets/home/index.html" && ok "Homepage included" || bad "Homepage missing"
+          unzip -l $APK | grep -q "assets/devtools/manifest.json" && ok "Dev tools extension included" || bad "Dev tools missing"
+          CODE=$(curl -s -o /dev/null -m 20 -w "%{http_code}" https://legendary-browser-api.vercel.app/api/config)
+          [ "$CODE" = "200" ] && ok "Backend API is online (HTTP 200)" || warn "Backend API answered HTTP $CODE"
+
+          echo "" >> $S
+          echo '```' >> $S
+          grep -E "^package:|^sdkVersion|^targetSdkVersion|uses-permission" badging.txt >> $S || true
+          echo '```' >> $S
+          echo "**Size:** $(du -h $APK | cut -f1)" >> $S
+          sha256sum $APK | tee LegendaryBrowser.apk.sha256
+          echo "**SHA-256:** \`$(sha256sum $APK | cut -d' ' -f1)\`" >> $S
+          echo "**SHA-1:** \`$(sha1sum $APK | cut -d' ' -f1)\`" >> $S
+          echo "**MD5:** \`$(md5sum $APK | cut -d' ' -f1)\`" >> $S
+          if [ $FAIL -ne 0 ]; then echo "## ❌ Release stopped, fix the red items above" >> $S; exit 1; fi
+          echo "## ✅ All critical checks passed" >> $S
+
       - name: Upload APK (Artifacts)
         uses: actions/upload-artifact@v4
         with:
           name: LegendaryBrowser-APK
-          path: LegendaryBrowser.apk
+          path: |
+            LegendaryBrowser.apk
+            LegendaryBrowser.apk.sha256
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: LegendaryBrowser/app/build/reports/
+          if-no-files-found: ignore
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: LËGĒNDÃRY Browser build ${{ github.run_number }}
-          files: LegendaryBrowser.apk
+          files: |
+            LegendaryBrowser.apk
+            LegendaryBrowser.apk.sha256
