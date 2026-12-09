@@ -54,11 +54,13 @@ jobs:
           gradle assembleRelease --no-daemon --stacktrace
           mkdir -p ../out
           for f in app/build/outputs/apk/release/*.apk; do
-            n=$(basename "$f" | sed 's/^app-/LegendaryBrowser-/')
-            cp "$f" "../out/$n"
+            case "$f" in
+              *arm64-v8a*)   cp "$f" ../out/LegendaryBrowser-arm64.apk ;;
+              *armeabi-v7a*) cp "$f" ../out/LegendaryBrowser-armv7.apk ;;
+            esac
           done
           ls -lh ../out
-          cp ../out/LegendaryBrowser-universal-release.apk ../LegendaryBrowser.apk
+          cp ../out/LegendaryBrowser-arm64.apk ../LegendaryBrowser.apk
 
       - name: 4. APK quality report (stops the release if something is broken)
         run: |
@@ -93,8 +95,8 @@ jobs:
 
           $BT/aapt2 dump badging $APK > badging.txt 2>/dev/null || true
           grep -q "native-code:.*arm64-v8a" badging.txt && ok "Contains arm64 engine (works on modern phones)" || bad "arm64 engine missing"
-          grep -q "native-code:.*armeabi-v7a" badging.txt && ok "Contains armeabi-v7a engine (old 32-bit phones)" || bad "armeabi-v7a engine missing"
-          grep -q "native-code:.*x86_64" badging.txt && ok "Contains x86_64 engine (emulators/tablets)" || warn "x86_64 engine missing"
+          $BT/aapt2 dump badging out/LegendaryBrowser-armv7.apk 2>/dev/null | grep -q "native-code:.*armeabi-v7a" && ok "32-bit APK contains armeabi-v7a engine" || bad "armeabi-v7a APK missing/broken"
+          ok "arm64 APK: $(du -h out/LegendaryBrowser-arm64.apk | cut -f1), 32-bit APK: $(du -h out/LegendaryBrowser-armv7.apk | cut -f1)"
           unzip -l $APK | grep -q "assets/home/index.html" && ok "Homepage included" || bad "Homepage missing"
           unzip -l $APK | grep -q "assets/devtools/manifest.json" && ok "Dev tools extension included" || bad "Dev tools missing"
           CODE=$(curl -s -o /dev/null -m 20 -w "%{http_code}" https://legendary-browser-api.vercel.app/api/config)
@@ -116,10 +118,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: LegendaryBrowser-APK
-          path: |
-            LegendaryBrowser.apk
-            LegendaryBrowser.apk.sha256
-            out/*.apk
+          path: out/*.apk
       - name: Upload lint report
         if: always()
         uses: actions/upload-artifact@v4
@@ -133,6 +132,5 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: LËGĒNDÃRY Browser build ${{ github.run_number }}
           files: |
-            LegendaryBrowser.apk
-            LegendaryBrowser.apk.sha256
             out/*.apk
+            LegendaryBrowser.apk.sha256
