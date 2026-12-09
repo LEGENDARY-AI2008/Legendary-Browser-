@@ -13,7 +13,7 @@ jobs:
         run: |
           unzip -oq LegendaryBrowser.zip
           if [ -f google-services.json ]; then cp google-services.json LegendaryBrowser/app/; fi
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -52,7 +52,13 @@ jobs:
         working-directory: LegendaryBrowser
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          mv app/build/outputs/apk/release/*.apk ../LegendaryBrowser.apk
+          mkdir -p ../out
+          for f in app/build/outputs/apk/release/*.apk; do
+            n=$(basename "$f" | sed 's/^app-/LegendaryBrowser-/')
+            cp "$f" "../out/$n"
+          done
+          ls -lh ../out
+          cp ../out/LegendaryBrowser-universal-release.apk ../LegendaryBrowser.apk
 
       - name: 4. APK quality report (stops the release if something is broken)
         run: |
@@ -87,6 +93,8 @@ jobs:
 
           $BT/aapt2 dump badging $APK > badging.txt 2>/dev/null || true
           grep -q "native-code:.*arm64-v8a" badging.txt && ok "Contains arm64 engine (works on modern phones)" || bad "arm64 engine missing"
+          grep -q "native-code:.*armeabi-v7a" badging.txt && ok "Contains armeabi-v7a engine (old 32-bit phones)" || bad "armeabi-v7a engine missing"
+          grep -q "native-code:.*x86_64" badging.txt && ok "Contains x86_64 engine (emulators/tablets)" || warn "x86_64 engine missing"
           unzip -l $APK | grep -q "assets/home/index.html" && ok "Homepage included" || bad "Homepage missing"
           unzip -l $APK | grep -q "assets/devtools/manifest.json" && ok "Dev tools extension included" || bad "Dev tools missing"
           CODE=$(curl -s -o /dev/null -m 20 -w "%{http_code}" https://legendary-browser-api.vercel.app/api/config)
@@ -111,6 +119,7 @@ jobs:
           path: |
             LegendaryBrowser.apk
             LegendaryBrowser.apk.sha256
+            out/*.apk
       - name: Upload lint report
         if: always()
         uses: actions/upload-artifact@v4
@@ -126,3 +135,4 @@ jobs:
           files: |
             LegendaryBrowser.apk
             LegendaryBrowser.apk.sha256
+            out/*.apk
