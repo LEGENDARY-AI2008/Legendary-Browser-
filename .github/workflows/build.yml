@@ -114,7 +114,7 @@ jobs:
           if [ $FAIL -ne 0 ]; then echo "## ❌ Release stopped, fix the red items above" >> $S; exit 1; fi
           echo "## ✅ All critical checks passed" >> $S
 
-      - name: Upload APK (Artifacts)
+      - name: Upload APKs (Artifacts)
         uses: actions/upload-artifact@v4
         with:
           name: LegendaryBrowser-APK
